@@ -1,0 +1,724 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SoundMatch</title>
+<script src="/socket.io/socket.io.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;900&family=Space+Mono:wght@400;700&display=swap');
+
+  :root {
+    --bg: #0a0a0f; --surface: #111118; --surface2: #1a1a24;
+    --accent: #00ff88; --accent2: #0088ff;
+    --danger: #ff3355; --text: #e8e8f0; --muted: #555568;
+    --border: #ffffff08;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family:'Cairo',sans-serif; background:var(--bg);
+    color:var(--text); min-height:100vh; overflow:hidden;
+  }
+
+  .bg-grid {
+    position:fixed; inset:0; z-index:0;
+    background-image:
+      linear-gradient(rgba(0,255,136,.03) 1px,transparent 1px),
+      linear-gradient(90deg,rgba(0,255,136,.03) 1px,transparent 1px);
+    background-size:40px 40px;
+    animation:gridMove 20s linear infinite;
+  }
+  @keyframes gridMove { to { transform:translateY(40px); } }
+  .bg-glow { position:fixed; z-index:0; border-radius:50%; filter:blur(80px); opacity:.12; }
+  .g1 { width:400px; height:400px; background:var(--accent); top:-100px; right:-100px; }
+  .g2 { width:300px; height:300px; background:var(--accent2); bottom:-50px; left:-50px; }
+
+  .app {
+    position:relative; z-index:1; min-height:100vh;
+    display:flex; flex-direction:column;
+    align-items:center; justify-content:center; padding:20px;
+  }
+
+  .screen { display:none; width:100%; max-width:420px; }
+  .screen.active { display:flex; flex-direction:column; align-items:center; gap:20px; }
+
+  /* ── Logo ── */
+  .logo { text-align:center; }
+  .logo-icon {
+    width:68px; height:68px;
+    background:linear-gradient(135deg,var(--accent),var(--accent2));
+    border-radius:18px; display:flex; align-items:center;
+    justify-content:center; font-size:30px; margin:0 auto 10px;
+    box-shadow:0 0 30px #00ff8840;
+  }
+  .logo h1 {
+    font-size:26px; font-weight:900;
+    background:linear-gradient(135deg,var(--accent),var(--accent2));
+    -webkit-background-clip:text; -webkit-text-fill-color:transparent;
+  }
+  .logo p { color:var(--muted); font-size:13px; margin-top:3px; }
+
+  /* ── Card ── */
+  .card {
+    background:var(--surface); border:1px solid var(--border);
+    border-radius:18px; padding:22px; width:100%;
+  }
+
+  /* ── Stats ── */
+  .stats { display:flex; gap:12px; width:100%; }
+  .stat-box {
+    flex:1; background:var(--surface); border:1px solid var(--border);
+    border-radius:14px; padding:12px; text-align:center;
+  }
+  .stat-num {
+    font-family:'Space Mono',monospace; font-size:20px;
+    font-weight:700; color:var(--accent);
+  }
+  .stat-lbl { font-size:12px; color:var(--muted); margin-top:2px; }
+
+  /* ── Lang ── */
+  .lang-label { font-size:12px; color:var(--muted); margin-bottom:9px; }
+  .lang-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .lang-btn {
+    background:var(--surface2); border:1px solid var(--border);
+    border-radius:10px; padding:9px 4px; text-align:center;
+    cursor:pointer; color:var(--text); font-family:'Cairo',sans-serif;
+    font-size:12px; transition:all .2s;
+  }
+  .lang-btn:hover { border-color:var(--accent); }
+  .lang-btn.selected {
+    background:#00ff8812; border-color:var(--accent); color:var(--accent);
+  }
+  .lang-btn .flag { font-size:18px; display:block; margin-bottom:2px; }
+
+  /* ── Buttons ── */
+  .btn {
+    width:100%; padding:16px; border-radius:13px; border:none;
+    font-family:'Cairo',sans-serif; font-size:16px; font-weight:700;
+    cursor:pointer; transition:all .2s;
+  }
+  .btn-green {
+    background:linear-gradient(135deg,var(--accent),#00cc66);
+    color:#000; box-shadow:0 4px 20px #00ff8845;
+  }
+  .btn-green:hover { transform:translateY(-2px); box-shadow:0 8px 28px #00ff8860; }
+  .btn-red { background:linear-gradient(135deg,var(--danger),#cc2244); color:#fff; }
+  .btn-blue { background:linear-gradient(135deg,var(--accent2),#0055cc); color:#fff; }
+  .btn-ghost {
+    background:var(--surface2); border:1px solid var(--border); color:var(--muted);
+  }
+
+  /* ── Searching ── */
+  .search-ring { width:130px; height:130px; position:relative; margin:8px 0; }
+  .ring {
+    position:absolute; inset:0; border-radius:50%;
+    border:2px solid transparent;
+    border-top-color:var(--accent);
+    animation:spin 1.2s linear infinite;
+  }
+  .ring:nth-child(2) {
+    inset:12px; border-top-color:var(--accent2);
+    animation-duration:.9s; animation-direction:reverse;
+  }
+  .ring:nth-child(3) { inset:24px; animation-duration:1.6s; }
+  .ring-center {
+    position:absolute; inset:36px; background:var(--surface2);
+    border-radius:50%; display:flex; align-items:center;
+    justify-content:center; font-size:26px; border:1px solid var(--border);
+  }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  .search-txt {
+    font-size:17px; font-weight:700;
+    background:linear-gradient(135deg,var(--accent),var(--accent2));
+    -webkit-background-clip:text; -webkit-text-fill-color:transparent;
+  }
+  .dots span { display:inline-block; animation:blink 1.2s infinite; }
+  .dots span:nth-child(2) { animation-delay:.2s; }
+  .dots span:nth-child(3) { animation-delay:.4s; }
+  @keyframes blink { 0%,100%{opacity:.2} 50%{opacity:1} }
+
+  /* ── Call ── */
+  .timer {
+    font-family:'Space Mono',monospace; font-size:14px; color:var(--muted);
+    background:var(--surface2); padding:5px 14px; border-radius:20px;
+    border:1px solid var(--border);
+  }
+  .avatar-wrap { position:relative; margin:8px 0; }
+  .avatar {
+    width:100px; height:100px; border-radius:50%;
+    background:var(--surface2); border:2px solid var(--border);
+    display:flex; align-items:center; justify-content:center;
+    font-size:40px; position:relative; z-index:1;
+  }
+  .apulse {
+    position:absolute; inset:-8px; border-radius:50%;
+    border:2px solid var(--accent); opacity:0;
+    animation:apulse 2s ease-out infinite;
+  }
+  .apulse:nth-child(2) { inset:-16px; animation-delay:.5s; }
+  .apulse:nth-child(3) { inset:-24px; animation-delay:1s; }
+  @keyframes apulse {
+    0%{opacity:.6;transform:scale(.95)} 100%{opacity:0;transform:scale(1.1)}
+  }
+  .apulse.off { border-color:var(--muted); animation:none; opacity:.2; }
+
+  .partner-name { font-size:18px; font-weight:700; text-align:center; }
+  .partner-lang { font-size:12px; color:var(--muted); text-align:center; margin-top:2px; }
+
+  .waveform {
+    display:flex; align-items:center; gap:3px;
+    height:36px; width:100%; justify-content:center; padding:0 16px;
+  }
+  .wbar {
+    width:4px; background:var(--accent); border-radius:2px;
+    animation:wv .8s ease-in-out infinite;
+  }
+  @keyframes wv { 0%,100%{height:4px} 50%{height:28px} }
+  .wbar.off { animation:none; height:4px; background:var(--muted); opacity:.3; }
+
+  .ctrls { display:flex; gap:10px; width:100%; }
+  .cbtn {
+    flex:1; padding:12px 6px; border-radius:12px;
+    border:1px solid var(--border); background:var(--surface2);
+    color:var(--text); font-family:'Cairo',sans-serif;
+    font-size:13px; font-weight:600; cursor:pointer;
+    display:flex; flex-direction:column; align-items:center; gap:3px;
+    transition:all .2s;
+  }
+  .cbtn.on  { background:#00ff8812; border-color:var(--accent); color:var(--accent); }
+  .cbtn.muted { background:#ff335512; border-color:var(--danger); color:var(--danger); }
+  .cbtn .ci { font-size:18px; }
+
+  /* ── Ended ── */
+  .ended-stats {
+    display:flex; gap:16px; background:var(--surface2);
+    border-radius:13px; padding:14px 20px; width:100%;
+  }
+  .es { flex:1; text-align:center; }
+  .es-num {
+    font-family:'Space Mono',monospace; font-size:18px;
+    color:var(--accent2); font-weight:700;
+  }
+  .es-lbl { font-size:12px; color:var(--muted); }
+
+  /* ── Toast ── */
+  .toast {
+    position:fixed; bottom:24px; left:50%; transform:translateX(-50%);
+    background:var(--surface2); border:1px solid var(--border);
+    border-radius:10px; padding:10px 18px; font-size:13px;
+    z-index:100; opacity:0; transition:opacity .3s;
+    pointer-events:none; white-space:nowrap;
+  }
+  .toast.show { opacity:1; }
+
+  /* ── Connection Status ── */
+  .conn-badge {
+    position:fixed; top:16px; left:16px;
+    background:var(--surface2); border:1px solid var(--border);
+    border-radius:20px; padding:5px 12px;
+    font-size:12px; display:flex; align-items:center; gap:6px;
+    z-index:50;
+  }
+  .conn-dot { width:7px; height:7px; border-radius:50%; }
+  .conn-dot.ok  { background:var(--accent); }
+  .conn-dot.bad { background:var(--danger); }
+  .conn-dot.mid { background:#ffaa00; }
+
+  audio { display:none; }
+</style>
+</head>
+<body>
+<div class="bg-grid"></div>
+<div class="bg-glow g1"></div>
+<div class="bg-glow g2"></div>
+
+<!-- Partner audio element (hidden) -->
+<audio id="remote-audio" autoplay playsinline></audio>
+
+<!-- Connection badge -->
+<div class="conn-badge" id="conn-badge">
+  <div class="conn-dot mid" id="conn-dot"></div>
+  <span id="conn-label">جاري الاتصال...</span>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div class="app">
+
+  <!-- ══ HOME ══ -->
+  <div class="screen active" id="screen-home">
+    <div class="logo">
+      <div class="logo-icon">🎙️</div>
+      <h1>SoundMatch</h1>
+      <p>محادثة صوتية عشوائية — مجهول تماماً</p>
+    </div>
+
+    <div class="stats">
+      <div class="stat-box">
+        <div class="stat-num" id="stat-online">—</div>
+        <div class="stat-lbl">متصل الآن</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" id="stat-calls">—</div>
+        <div class="stat-lbl">محادثة نشطة</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="lang-label">🌍 اختر لغة المحادثة</div>
+      <div class="lang-grid" id="lang-grid">
+        <div class="lang-btn selected" data-lang="ar"><span class="flag">🇸🇦</span>العربية</div>
+        <div class="lang-btn" data-lang="en"><span class="flag">🇺🇸</span>English</div>
+        <div class="lang-btn" data-lang="fr"><span class="flag">🇫🇷</span>Français</div>
+        <div class="lang-btn" data-lang="tr"><span class="flag">🇹🇷</span>Türkçe</div>
+        <div class="lang-btn" data-lang="es"><span class="flag">🇪🇸</span>Español</div>
+        <div class="lang-btn" data-lang="any"><span class="flag">🌐</span>أي لغة</div>
+      </div>
+    </div>
+
+    <button class="btn btn-green" id="btn-find" onclick="findPartner()">
+      🔍 ابدأ البحث عن شريك
+    </button>
+
+    <div style="font-size:12px;color:var(--muted);text-align:center;line-height:1.7">
+      🔒 لا تسجيل • لا بريد إلكتروني • لا بيانات شخصية
+    </div>
+  </div>
+
+  <!-- ══ PERMISSION ══ -->
+  <div class="screen" id="screen-permission">
+    <div style="font-size:60px;margin:10px 0">🎤</div>
+    <div style="font-size:20px;font-weight:700;text-align:center">نحتاج إذن الميكروفون</div>
+    <div style="font-size:13px;color:var(--muted);text-align:center;line-height:1.7">
+      التطبيق يحتاج الوصول لميكروفونك<br>للتحدث مع الآخرين. لن نسجل أي شيء.
+    </div>
+    <button class="btn btn-green" onclick="requestMic()">🎤 السماح بالميكروفون</button>
+    <button class="btn btn-ghost" onclick="showScreen('home')">رجوع</button>
+  </div>
+
+  <!-- ══ SEARCHING ══ -->
+  <div class="screen" id="screen-searching">
+    <div class="search-ring">
+      <div class="ring"></div><div class="ring"></div><div class="ring"></div>
+      <div class="ring-center">🎙️</div>
+    </div>
+    <div class="search-txt">جاري البحث<span class="dots"><span>.</span><span>.</span><span>.</span></span></div>
+    <div id="search-msg" style="font-size:13px;color:var(--muted)">نبحث عن شريك محادثة</div>
+    <button class="btn btn-red" onclick="cancelSearch()">✕ إلغاء البحث</button>
+  </div>
+
+  <!-- ══ CALL ══ -->
+  <div class="screen" id="screen-call">
+    <div class="timer" id="call-timer">00:00</div>
+
+    <div class="avatar-wrap">
+      <div class="apulse" id="p1"></div>
+      <div class="apulse" id="p2"></div>
+      <div class="apulse" id="p3"></div>
+      <div class="avatar" id="partner-avatar">👤</div>
+    </div>
+
+    <div>
+      <div class="partner-name" id="partner-name">شريك مجهول</div>
+      <div class="partner-lang" id="partner-lang">متصل الآن</div>
+    </div>
+
+    <div class="waveform" id="waveform"></div>
+
+    <div class="ctrls">
+      <button class="cbtn on" id="cbtn-mic" onclick="toggleMute()">
+        <span class="ci">🎤</span><span id="mic-lbl">مفعّل</span>
+      </button>
+      <button class="cbtn on" id="cbtn-spk" onclick="toggleSpeaker()">
+        <span class="ci">🔊</span><span>سماعة</span>
+      </button>
+    </div>
+
+    <button class="btn btn-blue" onclick="nextPartner()">⏭ شخص آخر</button>
+    <button class="btn btn-red"  onclick="endCall()">📵 إنهاء</button>
+  </div>
+
+  <!-- ══ ENDED ══ -->
+  <div class="screen" id="screen-ended">
+    <div style="font-size:52px;margin:8px 0">👋</div>
+    <div style="font-size:22px;font-weight:700;text-align:center">انتهت المحادثة</div>
+    <div class="ended-stats">
+      <div class="es">
+        <div class="es-num" id="e-dur">00:00</div>
+        <div class="es-lbl">مدة المحادثة</div>
+      </div>
+      <div class="es">
+        <div class="es-num" id="e-sess">0</div>
+        <div class="es-lbl">محادثات اليوم</div>
+      </div>
+    </div>
+    <button class="btn btn-green" onclick="findPartner()">🔍 محادثة جديدة</button>
+    <button class="btn btn-ghost" onclick="showScreen('home')">🏠 الرئيسية</button>
+  </div>
+
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+//  SoundMatch Client — WebRTC + Socket.io
+// ═══════════════════════════════════════════════════════
+
+// ─── STUN Servers (مجانية من Google) ─────────────────────
+const ICE_SERVERS = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+    // TURN server (مدفوع — ضروري للإنتاج)
+    // {
+    //   urls: 'turn:your-turn-server.com:3478',
+    //   username: 'user',
+    //   credential: 'password'
+    // }
+  ],
+};
+
+// ─── State ───────────────────────────────────────────────
+const S = {
+  socket: null,
+  pc: null,            // RTCPeerConnection
+  localStream: null,   // Microphone stream
+  remoteStream: null,
+  lang: 'ar',
+  role: null,          // 'caller' | 'callee'
+  isMuted: false,
+  isSpeaker: true,
+  callSecs: 0,
+  callInterval: null,
+  sessions: 0,
+};
+
+// ─── Init Socket ─────────────────────────────────────────
+function initSocket() {
+  // في الإنتاج: غيّر '' بـ URL السيرفر
+  S.socket = io(window.location.origin, {
+    transports: ['websocket', 'polling'],
+    reconnectionAttempts: 5,
+  });
+
+  // Connection
+  S.socket.on('connect', () => {
+    setConnBadge('ok', 'متصل بالسيرفر');
+    toast('✅ متصل بالسيرفر');
+  });
+
+  S.socket.on('disconnect', () => {
+    setConnBadge('bad', 'انقطع الاتصال');
+    toast('❌ انقطع الاتصال بالسيرفر');
+  });
+
+  S.socket.on('connect_error', () => {
+    setConnBadge('bad', 'خطأ في الاتصال');
+  });
+
+  // Stats
+  S.socket.on('stats', ({ online, activeCalls }) => {
+    document.getElementById('stat-online').textContent = online.toLocaleString();
+    document.getElementById('stat-calls').textContent  = activeCalls;
+  });
+
+  // Waiting
+  S.socket.on('waiting', ({ queueSize }) => {
+    document.getElementById('search-msg').textContent =
+      `ينتظر ${queueSize} شخص — جاري البحث عن شريك...`;
+  });
+
+  // ── Matched! ──────────────────────────────────────────
+  S.socket.on('matched', async ({ role }) => {
+    S.role = role;
+    toast('🔗 تم العثور على شريك!');
+    showCallScreen();
+
+    if (role === 'caller') {
+      // الـ Caller يُنشئ العرض
+      await createOffer();
+    }
+    // الـ Callee ينتظر العرض من الطرف الآخر
+  });
+
+  // ── WebRTC Signaling ──────────────────────────────────
+  S.socket.on('webrtc-offer', async ({ offer }) => {
+    if (!S.pc) await setupPeerConnection();
+    await S.pc.setRemoteDescription(new RTCSessionDescription(offer));
+    const answer = await S.pc.createAnswer();
+    await S.pc.setLocalDescription(answer);
+    S.socket.emit('webrtc-answer', { answer });
+  });
+
+  S.socket.on('webrtc-answer', async ({ answer }) => {
+    if (S.pc) {
+      await S.pc.setRemoteDescription(new RTCSessionDescription(answer));
+    }
+  });
+
+  S.socket.on('ice-candidate', async ({ candidate }) => {
+    if (S.pc && candidate) {
+      try { await S.pc.addIceCandidate(new RTCIceCandidate(candidate)); }
+      catch (e) { console.warn('ICE error:', e); }
+    }
+  });
+
+  // ── Partner Left ──────────────────────────────────────
+  S.socket.on('partner-left', () => {
+    toast('👋 غادر الشريك المحادثة');
+    cleanupCall();
+    showScreen('ended');
+    updateEndedStats();
+  });
+
+  S.socket.on('search-cancelled', () => {
+    showScreen('home');
+  });
+}
+
+// ─── RTCPeerConnection Setup ─────────────────────────────
+async function setupPeerConnection() {
+  S.pc = new RTCPeerConnection(ICE_SERVERS);
+
+  // أضف المسارات الصوتية المحلية
+  if (S.localStream) {
+    S.localStream.getTracks().forEach(track => {
+      S.pc.addTrack(track, S.localStream);
+    });
+  }
+
+  // استقبل الصوت من الشريك
+  S.pc.ontrack = (event) => {
+    const audio = document.getElementById('remote-audio');
+    audio.srcObject = event.streams[0];
+    audio.play().catch(console.warn);
+    toast('🎧 الصوت متصل');
+  };
+
+  // أرسل ICE Candidates للسيرفر
+  S.pc.onicecandidate = ({ candidate }) => {
+    if (candidate) {
+      S.socket.emit('ice-candidate', { candidate });
+    }
+  };
+
+  // حالة الاتصال
+  S.pc.onconnectionstatechange = () => {
+    const state = S.pc.connectionState;
+    console.log('WebRTC state:', state);
+    if (state === 'connected') {
+      setConnBadge('ok', 'اتصال صوتي مباشر');
+      startCallTimer();
+    } else if (state === 'failed' || state === 'disconnected') {
+      toast('⚠️ مشكلة في الاتصال الصوتي');
+    }
+  };
+}
+
+async function createOffer() {
+  await setupPeerConnection();
+  const offer = await S.pc.createOffer({ offerToReceiveAudio: true });
+  await S.pc.setLocalDescription(offer);
+  S.socket.emit('webrtc-offer', { offer });
+}
+
+// ─── Microphone ───────────────────────────────────────────
+async function requestMic() {
+  try {
+    S.localStream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        sampleRate: 44100,
+      },
+      video: false,
+    });
+    toast('✅ تم تفعيل الميكروفون');
+    beginSearch();
+  } catch (e) {
+    toast('❌ لم يتم السماح بالميكروفون');
+    setTimeout(() => showScreen('home'), 2000);
+  }
+}
+
+// ─── Find Partner ─────────────────────────────────────────
+async function findPartner() {
+  if (!S.localStream) {
+    showScreen('permission');
+    return;
+  }
+  beginSearch();
+}
+
+function beginSearch() {
+  showScreen('searching');
+  document.getElementById('search-msg').textContent = 'نبحث عن شريك محادثة...';
+
+  if (!S.socket || !S.socket.connected) {
+    toast('⚠️ غير متصل بالسيرفر');
+    showScreen('home');
+    return;
+  }
+
+  S.socket.emit('find-partner', { lang: S.lang });
+}
+
+function cancelSearch() {
+  S.socket.emit('cancel-search');
+  showScreen('home');
+}
+
+// ─── Call Screen ──────────────────────────────────────────
+function showCallScreen() {
+  S.sessions++;
+  S.isMuted = false;
+  S.isSpeaker = true;
+  S.callSecs = 0;
+
+  document.getElementById('partner-avatar').textContent = randomAvatar();
+  document.getElementById('partner-name').textContent = 'شريك مجهول';
+  document.getElementById('partner-lang').textContent = langLabel(S.lang);
+  document.getElementById('call-timer').textContent = '00:00';
+  document.getElementById('cbtn-mic').className = 'cbtn on';
+  document.getElementById('mic-lbl').textContent = 'مفعّل';
+
+  buildWaveform(false);
+  resetPulses(false);
+  showScreen('call');
+}
+
+function startCallTimer() {
+  clearInterval(S.callInterval);
+  S.callSecs = 0;
+  S.callInterval = setInterval(() => {
+    S.callSecs++;
+    const m = String(Math.floor(S.callSecs / 60)).padStart(2,'0');
+    const s = String(S.callSecs % 60).padStart(2,'0');
+    document.getElementById('call-timer').textContent = `${m}:${s}`;
+  }, 1000);
+}
+
+function cleanupCall() {
+  clearInterval(S.callInterval);
+  if (S.pc) { S.pc.close(); S.pc = null; }
+  const audio = document.getElementById('remote-audio');
+  audio.srcObject = null;
+}
+
+function updateEndedStats() {
+  document.getElementById('e-dur').textContent =
+    document.getElementById('call-timer').textContent;
+  document.getElementById('e-sess').textContent = S.sessions;
+}
+
+// ─── Controls ─────────────────────────────────────────────
+function toggleMute() {
+  S.isMuted = !S.isMuted;
+  if (S.localStream) {
+    S.localStream.getAudioTracks().forEach(t => t.enabled = !S.isMuted);
+  }
+  const btn = document.getElementById('cbtn-mic');
+  const lbl = document.getElementById('mic-lbl');
+  if (S.isMuted) {
+    btn.className = 'cbtn muted';
+    lbl.textContent = 'مكتوم';
+    buildWaveform(true);
+    resetPulses(true);
+    toast('🔇 الميكروفون مكتوم');
+  } else {
+    btn.className = 'cbtn on';
+    lbl.textContent = 'مفعّل';
+    buildWaveform(false);
+    resetPulses(false);
+    toast('🎤 الميكروفون مفعّل');
+  }
+}
+
+function toggleSpeaker() {
+  S.isSpeaker = !S.isSpeaker;
+  const audio = document.getElementById('remote-audio');
+  if (audio) audio.muted = !S.isSpeaker;
+  const btn = document.getElementById('cbtn-spk');
+  btn.className = S.isSpeaker ? 'cbtn on' : 'cbtn';
+  toast(S.isSpeaker ? '🔊 السماعة مفعّلة' : '🔇 السماعة مكتومة');
+}
+
+function nextPartner() {
+  S.socket.emit('end-call');
+  cleanupCall();
+  updateEndedStats();
+  toast('⏭ نبحث عن شريك آخر...');
+  setTimeout(() => beginSearch(), 600);
+}
+
+function endCall() {
+  S.socket.emit('end-call');
+  cleanupCall();
+  updateEndedStats();
+  showScreen('ended');
+}
+
+// ─── Helpers ──────────────────────────────────────────────
+function showScreen(name) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById('screen-' + name).classList.add('active');
+}
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(t._tid);
+  t._tid = setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+function setConnBadge(status, label) {
+  const dot = document.getElementById('conn-dot');
+  dot.className = 'conn-dot ' + (status === 'ok' ? 'ok' : status === 'mid' ? 'mid' : 'bad');
+  document.getElementById('conn-label').textContent = label;
+}
+
+function buildWaveform(muted) {
+  const wf = document.getElementById('waveform');
+  wf.innerHTML = '';
+  for (let i = 0; i < 18; i++) {
+    const b = document.createElement('div');
+    b.className = 'wbar' + (muted ? ' off' : '');
+    b.style.animationDelay  = (i * 0.06) + 's';
+    b.style.animationDuration = (0.5 + Math.random() * 0.9) + 's';
+    wf.appendChild(b);
+  }
+}
+
+function resetPulses(muted) {
+  ['p1','p2','p3'].forEach(id => {
+    document.getElementById(id).className = 'apulse' + (muted ? ' off' : '');
+  });
+}
+
+function randomAvatar() {
+  return ['👤','🧔','👱','🧑','👦','👩','🧕','👲'][Math.floor(Math.random()*8)];
+}
+
+function langLabel(lang) {
+  const map = { ar:'🇸🇦 عربي', en:'🇺🇸 English', fr:'🇫🇷 Français',
+    tr:'🇹🇷 Türkçe', es:'🇪🇸 Español', any:'🌍 أي لغة' };
+  return map[lang] || '🌍';
+}
+
+// ─── Language Selection ────────────────────────────────────
+document.getElementById('lang-grid').addEventListener('click', e => {
+  const btn = e.target.closest('.lang-btn');
+  if (!btn) return;
+  document.querySelectorAll('.lang-btn').forEach(b => b.classList.remove('selected'));
+  btn.classList.add('selected');
+  S.lang = btn.dataset.lang;
+});
+
+// ─── Boot ─────────────────────────────────────────────────
+buildWaveform(false);
+initSocket();
+</script>
+</body>
+</html>
